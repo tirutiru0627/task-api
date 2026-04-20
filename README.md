@@ -27,6 +27,14 @@ FastAPIで構築したタスク管理CRUD API。本番運用を意識した設�
 
 ### リクエスト/レスポンス例
 
+**GET /health**
+```json
+// レスポンス（200）
+{ "status": "ok" }
+```
+
+---
+
 **POST /api/v1/tasks**
 ```json
 // リクエスト
@@ -47,13 +55,66 @@ FastAPIで構築したタスク管理CRUD API。本番運用を意識した設�
 }
 ```
 
+---
+
+**GET /api/v1/tasks**
+```json
+// レスポンス（200）
+[
+  {
+    "id": 1,
+    "title": "タスクのタイトル",
+    "description": "詳細説明",
+    "status": "todo",
+    "created_at": "2024-01-01T00:00:00",
+    "updated_at": "2024-01-01T00:00:00"
+  }
+]
+```
+
+---
+
+**GET /api/v1/tasks/{task_id}**
+```json
+// レスポンス（200）
+{
+  "id": 1,
+  "title": "タスクのタイトル",
+  "description": "詳細説明",
+  "status": "todo",
+  "created_at": "2024-01-01T00:00:00",
+  "updated_at": "2024-01-01T00:00:00"
+}
+```
+
+---
+
 **PATCH /api/v1/tasks/{task_id}**
 ```json
 // リクエスト（変更するフィールドのみ指定）
 {
   "status": "in_progress"
 }
+
+// レスポンス（200）
+{
+  "id": 1,
+  "title": "タスクのタイトル",
+  "description": "詳細説明",
+  "status": "in_progress",
+  "created_at": "2024-01-01T00:00:00",
+  "updated_at": "2024-01-01T00:00:01"
+}
 ```
+
+---
+
+**DELETE /api/v1/tasks/{task_id}**
+```
+// レスポンス（204 No Content）
+```
+
+---
 
 **エラーレスポンス**
 ```json
