@@ -176,3 +176,20 @@ docker compose exec api mypy app/
 | MySQLバージョン | 8.4 LTS | 8.0はコミュニティEOLが2026年4月のため新規採用には不適。8.4は2032年4月までサポートで本番運用を意識した選定 | ステップ4（AWSデプロイ）：RDSのバージョン選定に直結 |
 | Dockerfile | マルチステージビルド・非rootユーザ | イメージサイズを削減しセキュリティを確保するため | ステップ4（AWSデプロイ）：ECRにそのまま使える品質でECSのpull時間・コストを最適化できる / ステップ6（CI/CD）：CDパイプラインでビルド・ECRプッシュに使われる |
 | ログ形式 | JSON形式（標準出力） | 構造化ログにすることで検索・フィルタリングがしやすいため | ステップ4（AWSデプロイ）：CloudWatch Logsがそのまま収集・検索できる |
+
+### ステップ4（AWS構築）での設計判断
+
+| 観点 | 選択 | 理由 | 活きる場面 |
+|------|------|------|-----------|
+| DB接続情報管理 | Parameter Store（SecureString）または Secrets Manager | DB パスワードをタスク定義に平文で書くと CloudTrail・コンソール・Terraform state など複数箇所に残る。SecureString（無料枠あり）または Secrets Manager（$0.40/シークレット/月）を使いコンテナ起動時に復号して渡す | ステップ5（Terraform IaC）：variable の description にそのまま転記できる |
+| IAMロール設計 | タスク実行ロールとタスクロールを分離 | タスク実行ロール（ECR pull・CloudWatch Logs書き込み）とタスクロール（Secrets Manager/Parameter Store参照）は責務が異なる。混在させると過剰な権限付与になる | ステップ5（Terraform IaC）：aws_iam_role を2つ定義する構成がそのまま使える |
+| VPC/サブネット分離 | Public（ALBのみ）/ Private（ECS・RDS）の2層構成 | ECS・RDS をインターネットから直接到達不能な Private サブネットに置きアタックサーフェスを最小化。ECS から外部（ECR・CloudWatch）への通信は NAT GW 経由 | ステップ5（Terraform IaC）：サブネット分離構成がそのままコード化できる |
+| セキュリティグループ設計 | ALB SG → ECS SG → RDS SG の参照チェーン | IP アドレスでの許可は環境変化に脆弱。SG ID 参照にすることで「ALBからのみECSへ」「ECSからのみRDSへ」という意図が設定値として明示される | ステップ5（Terraform IaC）：aws_security_group_rule の依存関係がそのまま使える |
+| HTTPS化 | ACM証明書 + ALBリスナー（443） + HTTP→HTTPSリダイレクト（80→443） | カスタムドメインでの HTTPS は課題の動作確認要件。ACM は証明書発行・更新が無料 | - |
+| ログ出力設計 | awslogs ドライバーで CloudWatch Logs へ出力 | ECS Fargate は標準で awslogs をサポート。ステップ3で JSON 形式にしているため CloudWatch Logs Insights でのフィルタリングがそのまま使える | - |
+| ECSタスクサイズ | 0.25vCPU / 0.5GB（Fargate最小構成） | ポートフォリオのトラフィック規模では十分。コスト最小化を優先 | ステップ5（Terraform IaC）：タスク定義のコード化時にそのまま使える |
+| RDSインスタンスタイプ | db.t4g.micro | t3.micro と性能同等で約10%安価。ARM Graviton2ベース | ステップ5（Terraform IaC）：RDS リソース定義にそのまま使える |
+| Auto Scaling | 最小1・最大3タスク・CPU使用率70% | 最小1で常時稼働保証。CPU 70% しきい値はタスク起動（約30秒）中のレスポンス劣化を防ぐ余裕を持たせるため | - |
+| RDSバックアップ | 自動バックアップ保持期間7日 | デフォルト1日では障害発生から気づくまでの時間を考えると復元できないケースがある | - |
+| ALBヘルスチェック | /health エンドポイント・200応答確認 | 起動途中のタスクへのトラフィック流入を防ぐ。ステップ3で /health を実装済みのためそのまま使える | - |
+| コストモニタリング | AWS Budgets で月次アラート設定 | NAT GW（$0.045/時間）・ALB（$0.008/時間）・RDS（$0.016〜/時間）は停止忘れで想定外の課金が発生する | - |

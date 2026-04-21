@@ -24,7 +24,7 @@ COPY alembic.ini .
 COPY tests/ ./tests/
 COPY .flake8 pyproject.toml ./
 
-RUN chown -R appuser:appuser /app/alembic /app/tests && chmod 777 /app
+RUN chown -R appuser:appuser /app/app /app/alembic /app/tests && chmod 777 /app
 
 USER appuser
 
