@@ -21,10 +21,8 @@ COPY --from=builder /root/.local /home/appuser/.local
 COPY app/ ./app/
 COPY alembic/ ./alembic/
 COPY alembic.ini .
-COPY tests/ ./tests/
-COPY .flake8 pyproject.toml ./
 
-RUN chown -R appuser:appuser /app/app /app/alembic /app/tests && chmod 777 /app
+RUN chown -R appuser:appuser /app
 
 USER appuser
 

@@ -1,5 +1,6 @@
 from typing import List
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -9,6 +10,7 @@ from app.models import Task
 from app.schemas import TaskCreate, TaskResponse, TaskUpdate
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
+logger = structlog.get_logger()
 
 
 @router.post("", response_model=TaskResponse, status_code=201)
@@ -18,6 +20,7 @@ def create_task(task: TaskCreate, db: Session = Depends(get_db)) -> Task:
         db.add(db_task)
         db.commit()
         db.refresh(db_task)
+        logger.info("task_created", task_id=db_task.id)
         return db_task
     except SQLAlchemyError:
         db.rollback()
@@ -39,6 +42,7 @@ def get_task(task_id: int, db: Session = Depends(get_db)) -> Task:
     except SQLAlchemyError:
         raise HTTPException(status_code=500, detail="Internal server error")
     if task is None:
+        logger.info("task_not_found", task_id=task_id)
         raise HTTPException(status_code=404, detail="Task not found")
     return task
 
@@ -58,6 +62,7 @@ def update_task(
             setattr(task, field, value)
         db.commit()
         db.refresh(task)
+        logger.info("task_updated", task_id=task_id)
         return task
     except HTTPException:
         raise
@@ -74,6 +79,7 @@ def delete_task(task_id: int, db: Session = Depends(get_db)) -> None:
             raise HTTPException(status_code=404, detail="Task not found")
         db.delete(task)
         db.commit()
+        logger.info("task_deleted", task_id=task_id)
     except HTTPException:
         raise
     except SQLAlchemyError:
