@@ -140,20 +140,26 @@ docker compose up -d
 ```
 
 ## テストの実行方法
+テスト用イメージ（Dockerfile.test）を使用する。本番イメージにはテストコードを含めないため分離している。
+
 ```bash
-docker compose exec api python -m pytest tests/ -v
+# テストコンテナを起動してpytestを実行する（終了後コンテナを削除）
+docker compose --profile test run --rm test
 ```
 
 ## 静的解析の実行方法
 ```bash
+# テストイメージをビルドして静的解析を実行する
+docker build -f Dockerfile.test -t task-api-test .
+
 # コードフォーマット
-docker compose exec api black .
+docker run --rm task-api-test black --check .
 
 # Linting
-docker compose exec api flake8 .
+docker run --rm task-api-test flake8 .
 
 # 型チェック
-docker compose exec api mypy app/
+docker run --rm task-api-test mypy app/
 ```
 
 ## 設計判断

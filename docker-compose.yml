@@ -10,6 +10,19 @@ services:
       db:
         condition: service_healthy
 
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    command: sh -c "alembic upgrade head && python -m pytest tests/ -v"
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles:
+      - test
+
   db:
     image: mysql:8.4
     environment:
