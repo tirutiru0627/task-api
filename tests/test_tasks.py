@@ -128,7 +128,9 @@ def test_create_task_invalid_status():
 
 def test_create_task_duplicate_title():
     client.post("/api/v1/tasks", json={"title": "Duplicate", "status": "todo"})
-    response = client.post("/api/v1/tasks", json={"title": "Duplicate", "status": "todo"})
+    response = client.post(
+        "/api/v1/tasks", json={"title": "Duplicate", "status": "todo"}
+    )
     assert response.status_code == 409
 
 

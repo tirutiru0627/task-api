@@ -24,7 +24,9 @@ def create_task(task: TaskCreate, db: Session = Depends(get_db)) -> Task:
         return db_task
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Task with this title already exists")
+        raise HTTPException(
+            status_code=409, detail="Task with this title already exists"
+        )
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -71,7 +73,9 @@ def update_task(
         raise
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Task with this title already exists")
+        raise HTTPException(
+            status_code=409, detail="Task with this title already exists"
+        )
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=500, detail="Internal server error")
