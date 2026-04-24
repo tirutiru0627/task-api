@@ -2,7 +2,7 @@ from typing import List
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -22,6 +22,9 @@ def create_task(task: TaskCreate, db: Session = Depends(get_db)) -> Task:
         db.refresh(db_task)
         logger.info("task_created", task_id=db_task.id)
         return db_task
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Task with this title already exists")
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -66,6 +69,9 @@ def update_task(
         return task
     except HTTPException:
         raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Task with this title already exists")
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=500, detail="Internal server error")

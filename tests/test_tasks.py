@@ -126,6 +126,21 @@ def test_create_task_invalid_status():
     assert response.status_code == 422
 
 
+def test_create_task_duplicate_title():
+    client.post("/api/v1/tasks", json={"title": "Duplicate", "status": "todo"})
+    response = client.post("/api/v1/tasks", json={"title": "Duplicate", "status": "todo"})
+    assert response.status_code == 409
+
+
+def test_update_task_duplicate_title():
+    client.post("/api/v1/tasks", json={"title": "Task A", "status": "todo"})
+    created = client.post(
+        "/api/v1/tasks", json={"title": "Task B", "status": "todo"}
+    ).json()
+    response = client.patch(f"/api/v1/tasks/{created['id']}", json={"title": "Task A"})
+    assert response.status_code == 409
+
+
 def test_update_task_no_fields():
     created = client.post(
         "/api/v1/tasks", json={"title": "Task", "status": "todo"}
