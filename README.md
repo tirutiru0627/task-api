@@ -13,6 +13,16 @@ FastAPIで構築したタスク管理CRUD API。本番運用を意識した設�
 | コンテナ | Docker / Docker Compose |
 | テスト | pytest |
 | 静的解析 | flake8 / black / mypy |
+| コンテナレジストリ | Amazon ECR |
+| コンテナ実行 | Amazon ECS Fargate |
+| DB（本番） | Amazon RDS MySQL 8.4 |
+| ロードバランサー | Amazon ALB |
+| シークレット管理 | AWS Systems Manager Parameter Store |
+| DNS | Amazon Route53 |
+| 証明書 | AWS Certificate Manager |
+
+## デプロイ済みURL
+`https://task-api-06277260.link`
 
 ## エンドポイント一覧
 
@@ -168,6 +178,68 @@ docker run --rm task-api-test flake8 .
 docker run --rm task-api-test mypy app/
 ```
 
+## Terraform
+
+### ディレクトリ構成
+
+```
+terraform/
+├── backend.tf          # S3バックエンド設定
+├── versions.tf         # TerraformとAWS Providerのバージョン制約
+├── variables.tf        # 変数定義
+├── locals.tf           # name_prefix・common_tags などの共通値
+├── main.tf             # モジュール呼び出し
+├── outputs.tf          # ECR URL・ALB DNS名などの出力値
+├── terraform.tfvars    # 実際の変数値（.gitignore 対象）
+├── terraform.tfvars.example  # 設定例（コミット対象）
+└── modules/
+    ├── network/        # VPC・サブネット・IGW・NAT GW・SG
+    ├── database/       # RDS・DB サブネットグループ
+    └── app/            # ECR・ECS・ALB・Auto Scaling・IAM
+```
+
+### モジュールの説明
+
+| モジュール | 管理リソース |
+|-----------|------------|
+| network | VPC・パブリック/プライベートサブネット・IGW・NAT GW・ルートテーブル・セキュリティグループ（ALB/ECS/RDS） |
+| database | RDS（MySQL 8.4 マルチAZ）・DB サブネットグループ |
+| app | ECR・CloudWatch Logs・IAM ロール・ECS クラスター/タスク定義/サービス・ALB・ターゲットグループ・リスナー・Auto Scaling |
+
+### terraform apply の実行手順
+
+```bash
+cd terraform
+
+# 1. tfvars を作成する（exampleをコピーして値を設定する）
+cp terraform.tfvars.example terraform.tfvars
+# terraform.tfvars の acm_certificate_arn・db_password・db_connection_string を編集する
+
+# 2. 初期化
+terraform init
+
+# 3. 差分確認
+terraform plan
+
+# 4. 適用（モジュール単位で段階的に実行する）
+terraform apply -target=module.network -auto-approve
+terraform apply -target=module.database -auto-approve
+terraform apply -target=module.app -auto-approve
+```
+
+### 環境の削除手順（terraform destroy）
+
+```bash
+cd terraform
+
+# 全リソースを削除する（NAT GW・RDS が含まれるため数分かかる）
+terraform destroy -auto-approve
+```
+
+> **注意**：ACM証明書・Route53ホストゾーンはTerraform管理外のため、削除対象に含まれない。
+
+---
+
 ## 設計判断
 本番運用を意識して行った設計判断の理由を記載する。
 
@@ -205,3 +277,15 @@ docker run --rm task-api-test mypy app/
 | RDSバックアップ | 自動バックアップ保持期間7日 | デフォルト1日では障害発生から気づくまでの時間を考えると復元できないケースがある | - |
 | ALBヘルスチェック | /health エンドポイント・200応答確認 | 起動途中のタスクへのトラフィック流入を防ぐ。ステップ3で /health を実装済みのためそのまま使える | - |
 | コストモニタリング | AWS Budgets で月次アラート設定 | NAT GW（$0.045/時間）・ALB（$0.008/時間）・RDS（$0.016〜/時間）は停止忘れで想定外の課金が発生する | - |
+
+### ステップ5（Terraform IaC）での設計判断
+
+| 観点 | 選択 | 理由 | 活きる場面 |
+|------|------|------|-----------|
+| モジュール分割 | network・database・app の3分割 | リソース種別（rds・ecs・alb個別）で分割すると依存関係が複雑になる。レイヤー単位で分割すると「network → database → app」の一方向依存になり把握しやすい | - |
+| tfstateの管理 | S3バックエンド + DynamoDBロック | 後から変えるとstateの移行が必要で手間がかかるため最初に設定する。DynamoDBロックはチーム開発向けだが、ポートフォリオでも習慣として入れる | - |
+| 既存リソースの扱い | 手動削除 → terraform apply で作り直し | `terraform import` は既存 state とのズレが起きやすく学習目的では体感が薄い。destroy → apply の流れでTerraformの動作（依存関係の解決・作成順序）を体感できる | - |
+| バージョン制約 | versions.tf で `required_version` と `required_providers` を明示 | 再現性の担保とバージョン統一のため。後から追加すると既存コードとの互換性確認が必要になる | - |
+| シークレット管理 | terraform.tfvars を .gitignore に追加・tfvars.example をコミット | tfvarsにはDBパスワード・ARNなどの機密情報が含まれる。exampleをコミットすることで「何を設定すべきか」を示す | - |
+| 共通タグ戦略 | locals.tf に common_tags を定義して全リソースに付与 | コスト管理・リソース検索・CI/CD連携で役立つ。1箇所で管理することでタグの付け忘れを防ぐ | ステップ6（CI/CD）：リソースの識別に使える |
+| outputs.tf | ecr_repository_url・ecs_cluster_name・ecs_service_name・alb_dns_name・api_url を出力 | CI/CDパイプラインがインフラの値を参照するために必要。今のうちに出力しておくことでCI/CD実装時の手戻りを防ぐ | ステップ6（CI/CD）：GitHub Actionsが `terraform output` で値を参照する |
