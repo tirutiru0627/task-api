@@ -307,3 +307,41 @@ terraform destroy -auto-approve
 | CDのデプロイ方法 | 新しいタスク定義を登録 → `aws ecs update-service` | `--force-new-deployment` のみだと「いま動いているコードが何か」がAWSコンソール側で追跡できない。タスク定義を新規登録することでAWSコンソール・GitHub両方でバージョンを追跡でき、ロールバック・障害調査の起点になる | - |
 | デプロイ後ヘルスチェック | `aws ecs wait services-stable` + ALB経由で `curl /health` の両方 | `aws ecs wait services-stable` はECS側のサービス安定を確認する。ALB経由のcurlはユーザー目線で実際にHTTPSアクセスできるかを確認する。両方を組み合わせることでデプロイの成功をより確実に検証できる | - |
 | CIでのDB起動 | GitHub Actions の `services:` キーワードでMySQLを起動 | ワークフローファイル単独で完結するためシンプル。Docker Compose方式は「ローカルとCIで同じ環境」というメリットはあるが、CIに余分なステップが増える | - |
+
+---
+
+## CI/CD
+
+### パイプラインの概要
+
+| タイミング | ワークフロー | 実行内容 |
+|-----------|------------|---------|
+| PRを作成・更新したとき | ci.yml | flake8・black・mypy（静的解析）→ pytest（自動テスト） |
+| mainブランチにマージしたとき | cd.yml | Dockerイメージビルド → ECRプッシュ → ECSデプロイ → ヘルスチェック |
+
+CIが成功しないとmainへのマージがブロックされる（ブランチ保護ルールで設定）。
+
+### GitHub Secretsに設定が必要な値
+
+| Secret名 | 説明 |
+|---------|------|
+| `AWS_ROLE_ARN` | GitHub Actions用IAMロールのARN（OIDC認証で使用） |
+| `AWS_REGION` | AWSリージョン（`ap-northeast-1`） |
+
+※ アクセスキー（`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`）はOIDC方式のため不要。
+
+### パイプラインの動作確認手順
+
+**CIの確認**
+1. mainから作業ブランチを切る
+2. 空コミットでPRを作成する（`git commit --allow-empty -m "test: CI確認"`）
+3. GitHubのActionsタブで `CI` ワークフローが実行されることを確認する
+4. `lint-and-test` ジョブがすべてグリーンになることを確認する
+5. テストを意図的に失敗させてPRのマージがブロックされることを確認する
+
+**CDの確認**
+1. PRをmainにマージする
+2. GitHubのActionsタブで `CD` ワークフローが実行されることを確認する
+3. ECRに新しいイメージ（コミットハッシュタグ + latest）がプッシュされることを確認する
+4. ECSサービスのタスクが新しいタスク定義で RUNNING になることを確認する
+5. `https://task-api-06277260.link/health` が `{"status":"ok"}` を返すことを確認する
