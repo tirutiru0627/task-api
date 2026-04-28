@@ -204,7 +204,7 @@ terraform/
 |-----------|------------|
 | network | VPC・パブリック/プライベートサブネット・IGW・NAT GW・ルートテーブル・セキュリティグループ（ALB/ECS/RDS） |
 | database | RDS（MySQL 8.4 マルチAZ）・DB サブネットグループ |
-| app | ECR・CloudWatch Logs・IAM ロール・ECS クラスター/タスク定義/サービス・ALB・ターゲットグループ・リスナー・Auto Scaling・ACM証明書（DNS検証）・Route 53 レコード（ALBエイリアス・ACM検証CNAME） |
+| app | ECR（ライフサイクルポリシー含む）・CloudWatch Logs・Parameter Store（DATABASE_URL）・IAM ロール（タスク実行ロール・タスクロール）・ECS クラスター（Container Insights有効）/タスク定義/サービス・ALB（アクセスログS3出力）・ターゲットグループ・リスナー・Auto Scaling・ACM証明書（DNS検証）・Route 53 レコード（ALBエイリアス・ACM検証CNAME）・S3バケット（ALBアクセスログ保存） |
 
 ### terraform apply の実行手順
 
@@ -289,3 +289,10 @@ terraform destroy -auto-approve
 | シークレット管理 | terraform.tfvars を .gitignore に追加・tfvars.example をコミット | tfvarsにはDBパスワード・ARNなどの機密情報が含まれる。exampleをコミットすることで「何を設定すべきか」を示す | - |
 | 共通タグ戦略 | locals.tf に common_tags を定義して全リソースに付与 | コスト管理・リソース検索・CI/CD連携で役立つ。1箇所で管理することでタグの付け忘れを防ぐ | ステップ6（CI/CD）：リソースの識別に使える |
 | outputs.tf | ecr_repository_url・ecs_cluster_name・ecs_service_name・alb_dns_name・api_url を出力 | CI/CDパイプラインがインフラの値を参照するために必要。今のうちに出力しておくことでCI/CD実装時の手戻りを防ぐ | ステップ6（CI/CD）：GitHub Actionsが `terraform output` で値を参照する |
+| Parameter Store実装（DB接続情報） | aws_ssm_parameter（SecureString）+ タスク定義の secrets ブロック | ステップ4の設計判断テーブルで「Parameter Store SecureString」を選択していたが、手動設定のみでTerraformコードとして未実装だった。secrets ブロックを使うことで DATABASE_URL がtfstate・CloudTrail・コンソールに平文で残らない | - |
+| タスクロールとタスク実行ロールの分離 | aws_iam_role を2つ定義（ecs_task_execution・ecs_task） | ステップ4の設計判断テーブルで「責務が異なる」と記載したが実装が追いついていなかった。タスク実行ロール（ECR pull・CloudWatch Logs書き込み・SSMパラメータ取得）とタスクロール（コンテナがAWS APIを呼び出す際に使用）を明示的に分離することで最小権限の原則を実装として体現 | - |
+| NAT Gateway単一構成 | AZ-a のパブリックサブネット1台のみ配置 | マルチAZ NAT GW（2台）は月 $0.045×24h×30日×2 = 約$65のコスト増。ポートフォリオ規模ではAZ-a障害時にECSからの外部通信（ECR・CloudWatch）が止まるリスクを許容してコスト最小化を優先。本番商用サービスではマルチAZ構成にする | - |
+| ECRライフサイクルポリシー | aws_ecr_lifecycle_policy で最新10世代のみ保持 | ステップ6でコミットハッシュタグを付与し始めると1デプロイごとにイメージが蓄積する。ECRは1GBあたり$0.10/月の課金があるため自動削除ポリシーを設定しておく | ステップ6（CI/CD）：コミットハッシュタグで push するたびにイメージが増加するため、このポリシーが機能する |
+| ECS Container Insights有効化 | aws_ecs_cluster の setting ブロックで containerInsights = enabled | デフォルト無効。有効化することでECSタスクのCPU・メモリ・ネットワーク使用率がCloudWatchのContainer Insightsダッシュボードで可視化される。追加費用あり（$0.50/million metric）だがポートフォリオ規模では無視できる | ステップ6（CI/CD）：デプロイ後のタスク状態確認・パフォーマンス分析に使える |
+| ALBアクセスログS3出力 | aws_lb の access_logs ブロック + 専用S3バケット | ALBのアクセスログはデフォルト無効。S3に出力することでリクエストのIPアドレス・レスポンスタイム・ステータスコードをあとから分析できる。ログは90日で自動削除するライフサイクルポリシーを設定 | ステップ6（CI/CD）：性能テスト・セキュリティテストでアクセスパターンを分析する際に活用できる |
+| aws_caller_identity / aws_region データソース活用 | data "aws_caller_identity" と data "aws_region" でアカウントID・リージョンを動的取得 | ARNやバケット名にアカウントIDをハードコードすると他環境への移植時に手修正が必要になる。データソースで動的に取得することで再利用性が上がる | ステップ6（CI/CD）：GitHub ActionsからTerraformを実行する際にも同じコードが使える |

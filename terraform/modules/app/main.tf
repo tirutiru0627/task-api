@@ -1,3 +1,7 @@
+# 現在のAWSアカウントID・リージョンを動的に取得（Tip6: aws_caller_identity活用）
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
 # ECR
 resource "aws_ecr_repository" "this" {
   name                 = var.name_prefix
@@ -5,6 +9,24 @@ resource "aws_ecr_repository" "this" {
   force_delete         = true
 
   tags = merge(var.common_tags, { Name = var.name_prefix })
+}
+
+# ECR ライフサイクルポリシー（Tip3: 古いイメージの自動削除）
+resource "aws_ecr_lifecycle_policy" "this" {
+  repository = aws_ecr_repository.this.name
+
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "最新10世代のイメージのみ保持し古いイメージを自動削除"
+      selection = {
+        tagStatus   = "any"
+        countType   = "imageCountMoreThan"
+        countNumber = 10
+      }
+      action = { type = "expire" }
+    }]
+  })
 }
 
 # CloudWatch Log Group
@@ -15,7 +37,16 @@ resource "aws_cloudwatch_log_group" "this" {
   tags = var.common_tags
 }
 
-# IAM Role for ECS Task Execution
+# Parameter Store: DB接続文字列（Tip1: SecureStringで機密情報を管理）
+resource "aws_ssm_parameter" "database_url" {
+  name  = "/${var.name_prefix}/DATABASE_URL"
+  type  = "SecureString"
+  value = var.db_connection_string
+
+  tags = var.common_tags
+}
+
+# IAM Role: タスク実行ロール（ECSがイメージ取得・ログ出力・SSMパラメータ取得に使用）
 resource "aws_iam_role" "ecs_task_execution" {
   name = "${var.name_prefix}-ecs-task-execution"
 
@@ -36,9 +67,45 @@ resource "aws_iam_role_policy_attachment" "ecs_task_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# ECS Cluster
+# タスク実行ロールにSSMパラメータ取得権限を付与（Tip1: SecureString復号のため）
+resource "aws_iam_role_policy" "ecs_task_execution_ssm" {
+  name = "${var.name_prefix}-task-execution-ssm"
+  role = aws_iam_role.ecs_task_execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ssm:GetParameters", "ssm:GetParameter"]
+      Resource = "arn:aws:ssm:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:parameter/${var.name_prefix}/*"
+    }]
+  })
+}
+
+# IAM Role: タスクロール（コンテナがAWS APIを呼び出す際に使用）（Tip1: 実行ロールとの役割分離）
+resource "aws_iam_role" "ecs_task" {
+  name = "${var.name_prefix}-ecs-task"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  tags = var.common_tags
+}
+
+# ECS Cluster（Tip4: Container Insights有効化）
 resource "aws_ecs_cluster" "this" {
   name = var.name_prefix
+
+  setting {
+    name  = "containerInsights"
+    value = "enabled"
+  }
 
   tags = var.common_tags
 }
@@ -51,6 +118,7 @@ resource "aws_ecs_task_definition" "this" {
   cpu                      = var.task_cpu
   memory                   = var.task_memory
   execution_role_arn       = aws_iam_role.ecs_task_execution.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn  # Tip1: タスクロールを明示的に設定
 
   container_definitions = jsonencode([{
     name  = var.name_prefix
@@ -59,21 +127,57 @@ resource "aws_ecs_task_definition" "this" {
       containerPort = var.container_port
       protocol      = "tcp"
     }]
-    environment = [{
-      name  = "DATABASE_URL"
-      value = var.db_connection_string
+    # Tip1: environmentではなくsecretsでParameter Storeから注入（平文をtfstateに残さない）
+    secrets = [{
+      name      = "DATABASE_URL"
+      valueFrom = aws_ssm_parameter.database_url.arn
     }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
         awslogs-group         = aws_cloudwatch_log_group.this.name
-        awslogs-region        = "ap-northeast-1"
+        awslogs-region        = data.aws_region.current.name  # Tip6: 動的に取得
         awslogs-stream-prefix = "ecs"
       }
     }
   }])
 
   tags = var.common_tags
+}
+
+# S3 Bucket: ALBアクセスログ保存先（Tip5: アクセスパターン分析・セキュリティ調査に活用）
+resource "aws_s3_bucket" "alb_logs" {
+  # Tip6: aws_caller_identityでアカウントIDを動的取得（バケット名のグローバル一意性を確保）
+  bucket        = "${var.name_prefix}-alb-logs-${data.aws_caller_identity.current.account_id}"
+  force_destroy = true
+
+  tags = var.common_tags
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+
+  rule {
+    id     = "expire-old-logs"
+    status = "Enabled"
+    expiration { days = 90 }
+    filter {}
+  }
+}
+
+# ALBアクセスログS3バケットポリシー（ap-northeast-1のELBサービスアカウントに書き込み許可）
+resource "aws_s3_bucket_policy" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::582318560864:root" }  # ap-northeast-1のELBサービスアカウント
+      Action    = "s3:PutObject"
+      Resource  = "${aws_s3_bucket.alb_logs.arn}/alb/AWSLogs/${data.aws_caller_identity.current.account_id}/*"
+    }]
+  })
 }
 
 # ALB
@@ -83,6 +187,15 @@ resource "aws_lb" "this" {
   load_balancer_type = "application"
   security_groups    = [var.sg_alb_id]
   subnets            = var.public_subnet_ids
+
+  # Tip5: アクセスログをS3に出力
+  access_logs {
+    bucket  = aws_s3_bucket.alb_logs.id
+    prefix  = "alb"
+    enabled = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.alb_logs]
 
   tags = var.common_tags
 }
