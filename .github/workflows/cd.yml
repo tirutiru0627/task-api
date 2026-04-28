@@ -1,0 +1,88 @@
+name: CD
+
+# mainブランチへのマージ（push）時に自動デプロイを実行する
+on:
+  push:
+    branches:
+      - main
+
+# OIDCトークンの発行に必要な権限を付与する（アクセスキーは使わない）
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-1
+  ECR_REPOSITORY: task-api-prod
+  ECS_CLUSTER: task-api-prod
+  ECS_SERVICE: task-api-prod
+  CONTAINER_NAME: task-api-prod
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      # ソースコードをチェックアウトする
+      - uses: actions/checkout@v4
+
+      # OIDCでAWSに認証する（短命の一時認証情報を取得・アクセスキー不要）
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # ECRへのdocker pushに必要な認証トークンを取得する
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Dockerイメージをビルドしてコミットハッシュ＋latestの2タグでECRにプッシュする
+      # コミットハッシュタグ：「どのコミットが本番で動いているか」を追跡するため
+      # latestタグ：ロールバック・動作確認時のイメージ参照を便利にするため
+      - name: Build and push Docker image
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build --platform linux/amd64 -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
+          docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      # 現在のタスク定義をベースに新しいイメージだけ差し替えるため、既存定義を取得する
+      - name: Download current task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition ${{ env.CONTAINER_NAME }} \
+            --query taskDefinition \
+            > task-def.json
+
+      # タスク定義JSONのイメージURIをビルドしたイメージに更新する
+      - name: Update image in task definition
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-def.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ steps.build-image.outputs.image }}
+
+      # 新しいタスク定義を登録してECSサービスをローリングアップデートする
+      # wait-for-service-stability: ECSのサービス安定（全タスクRUNNING）を待機する
+      - name: Deploy to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      # ALB経由で実際にHTTPSリクエストを送り、ユーザー目線での動作を確認する
+      - name: Health check via ALB
+        run: |
+          sleep 10
+          curl --fail --retry 5 --retry-delay 10 \
+            https://task-api-06277260.link/health

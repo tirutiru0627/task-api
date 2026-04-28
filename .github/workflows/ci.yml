@@ -1,0 +1,59 @@
+name: CI
+
+# PRをmainブランチに向けて作成・更新するたびに実行する
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+
+    # テスト用MySQLコンテナをサービスとして起動する
+    # servicesキーワードを使うことでワークフロー単独でDBを用意できる
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: taskdb
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      # ソースコードをチェックアウトする
+      - uses: actions/checkout@v4
+
+      # Pythonのバージョンを固定して再現性を担保する
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 本番・テスト共通の依存パッケージをインストールする
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # PEP8スタイルガイドへの準拠を確認する（未使用インポート・行長など）
+      - name: Run flake8
+        run: flake8 app/ tests/
+
+      # コードフォーマットの一貫性を確認する（--checkは修正せず差分のみ報告）
+      - name: Run black (check mode)
+        run: black --check app/ tests/
+
+      # 型ヒントの整合性を静的に確認する
+      - name: Run mypy
+        run: mypy app/
+
+      # テスト用MySQLに接続してAPIの全エンドポイントを検証する
+      - name: Run pytest
+        env:
+          DATABASE_URL: mysql+pymysql://root:password@127.0.0.1:3306/taskdb
+        run: pytest tests/ -v
