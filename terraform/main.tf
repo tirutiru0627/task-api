@@ -14,8 +14,8 @@ module "app" {
   private_ecs_subnet_ids = module.network.private_ecs_subnet_ids
   sg_alb_id              = module.network.sg_alb_id
   sg_ecs_id              = module.network.sg_ecs_id
-  acm_certificate_arn    = var.acm_certificate_arn
-  db_connection_string   = var.db_connection_string
+  domain_name          = var.domain_name
+  db_connection_string = var.db_connection_string
 }
 
 module "database" {

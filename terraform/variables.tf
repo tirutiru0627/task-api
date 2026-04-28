@@ -28,11 +28,6 @@ variable "domain_name" {
   default     = "task-api-06277260.link"
 }
 
-variable "acm_certificate_arn" {
-  description = "ACM証明書のARN（ap-northeast-1）"
-  type        = string
-}
-
 variable "db_connection_string" {
   description = "DB接続文字列（Parameter Storeに保存する値）"
   type        = string

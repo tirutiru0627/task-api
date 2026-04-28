@@ -26,8 +26,9 @@ variable "sg_ecs_id" {
   type = string
 }
 
-variable "acm_certificate_arn" {
-  type = string
+variable "domain_name" {
+  description = "カスタムドメイン名（Route 53・ACMに使用）"
+  type        = string
 }
 
 variable "db_connection_string" {

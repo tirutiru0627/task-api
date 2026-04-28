@@ -195,7 +195,7 @@ terraform/
 └── modules/
     ├── network/        # VPC・サブネット・IGW・NAT GW・SG
     ├── database/       # RDS・DB サブネットグループ
-    └── app/            # ECR・ECS・ALB・Auto Scaling・IAM
+    └── app/            # ECR・ECS・ALB・Auto Scaling・IAM・ACM・Route 53
 ```
 
 ### モジュールの説明
@@ -204,7 +204,7 @@ terraform/
 |-----------|------------|
 | network | VPC・パブリック/プライベートサブネット・IGW・NAT GW・ルートテーブル・セキュリティグループ（ALB/ECS/RDS） |
 | database | RDS（MySQL 8.4 マルチAZ）・DB サブネットグループ |
-| app | ECR・CloudWatch Logs・IAM ロール・ECS クラスター/タスク定義/サービス・ALB・ターゲットグループ・リスナー・Auto Scaling |
+| app | ECR・CloudWatch Logs・IAM ロール・ECS クラスター/タスク定義/サービス・ALB・ターゲットグループ・リスナー・Auto Scaling・ACM証明書（DNS検証）・Route 53 レコード（ALBエイリアス・ACM検証CNAME） |
 
 ### terraform apply の実行手順
 
@@ -213,7 +213,7 @@ cd terraform
 
 # 1. tfvars を作成する（exampleをコピーして値を設定する）
 cp terraform.tfvars.example terraform.tfvars
-# terraform.tfvars の acm_certificate_arn・db_password・db_connection_string を編集する
+# terraform.tfvars の db_password・db_connection_string を編集する
 
 # 2. 初期化
 terraform init
@@ -236,7 +236,7 @@ cd terraform
 terraform destroy -auto-approve
 ```
 
-> **注意**：ACM証明書・Route53ホストゾーンはTerraform管理外のため、削除対象に含まれない。
+> **注意**：Route53ホストゾーン自体はTerraform管理外（既存リソースを `data` ソースで参照）のため、削除対象に含まれない。ACM証明書・Route53レコードはTerraform管理対象のため `terraform destroy` で削除される。
 
 ---
 
