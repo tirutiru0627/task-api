@@ -35,6 +35,11 @@ client = TestClient(app)
 # --- 正常系 ---
 
 
+def test_intentional_failure():
+    # CIの失敗確認用：意図的に失敗させるテスト
+    assert False, "これはCIが失敗することを確認するためのテストです"
+
+
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
