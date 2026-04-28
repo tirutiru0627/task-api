@@ -307,6 +307,7 @@ terraform destroy -auto-approve
 | CDのデプロイ方法 | 新しいタスク定義を登録 → `aws ecs update-service` | `--force-new-deployment` のみだと「いま動いているコードが何か」がAWSコンソール側で追跡できない。タスク定義を新規登録することでAWSコンソール・GitHub両方でバージョンを追跡でき、ロールバック・障害調査の起点になる | - |
 | デプロイ後ヘルスチェック | `aws ecs wait services-stable` + ALB経由で `curl /health` の両方 | `aws ecs wait services-stable` はECS側のサービス安定を確認する。ALB経由のcurlはユーザー目線で実際にHTTPSアクセスできるかを確認する。両方を組み合わせることでデプロイの成功をより確実に検証できる | - |
 | CIでのDB起動 | GitHub Actions の `services:` キーワードでMySQLを起動 | ワークフローファイル単独で完結するためシンプル。Docker Compose方式は「ローカルとCIで同じ環境」というメリットはあるが、CIに余分なステップが増える | - |
+| ブランチ保護ルールの方式 | Branch rulesetではなくClassic branch protection ruleを採用 | Branch rulesetはGitHub Team プラン以上が必要で、個人の無料プランのプライベートリポジトリでは適用されない。Classic branch protection ruleは無料プランでも機能するため採用 | - |
 
 ---
 
