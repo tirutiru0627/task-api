@@ -290,7 +290,7 @@ terraform destroy -auto-approve
 | 共通タグ戦略 | locals.tf に common_tags を定義して全リソースに付与 | コスト管理・リソース検索・CI/CD連携で役立つ。1箇所で管理することでタグの付け忘れを防ぐ | ステップ6（CI/CD）：リソースの識別に使える |
 | outputs.tf | ecr_repository_url・ecs_cluster_name・ecs_service_name・alb_dns_name・api_url を出力 | CI/CDパイプラインがインフラの値を参照するために必要。今のうちに出力しておくことでCI/CD実装時の手戻りを防ぐ | ステップ6（CI/CD）：GitHub Actionsが `terraform output` で値を参照する |
 | Parameter Store実装（DB接続情報） | aws_ssm_parameter（SecureString）+ タスク定義の secrets ブロック | ステップ4の設計判断テーブルで「Parameter Store SecureString」を選択していたが、手動設定のみでTerraformコードとして未実装だった。secrets ブロックを使うことで DATABASE_URL がtfstate・CloudTrail・コンソールに平文で残らない | - |
-| タスクロールとタスク実行ロールの分離 | aws_iam_role を2つ定義（ecs_task_execution・ecs_task） | ステップ4の設計判断テーブルで「責務が異なる」と記載したが実装が追いついていなかった。タスク実行ロール（ECR pull・CloudWatch Logs書き込み・SSMパラメータ取得）とタスクロール（コンテナがAWS APIを呼び出す際に使用）を明示的に分離することで最小権限の原則を実装として体現 | - |
+| タスクロールとタスク実行ロールの分離 | aws_iam_role を2つ定義（ecs_task_execution・ecs_task） | タスク実行ロール（ECR pull・CloudWatch Logs書き込み・SSMパラメータ取得）とタスクロール（コンテナがS3・SQSなどのAWS APIを呼び出す際に付与するロール）は責務が異なる。現時点ではコンテナがAWS APIを直接呼び出す処理はないためタスクロールの権限は空だが、将来の拡張に備えて構造として分離しておく | - |
 | NAT Gateway単一構成 | AZ-a のパブリックサブネット1台のみ配置 | マルチAZ NAT GW（2台）は月 $0.045×24h×30日×2 = 約$65のコスト増。ポートフォリオ規模ではAZ-a障害時にECSからの外部通信（ECR・CloudWatch）が止まるリスクを許容してコスト最小化を優先。本番商用サービスではマルチAZ構成にする | - |
 | ECRライフサイクルポリシー | aws_ecr_lifecycle_policy で最新10世代のみ保持 | ステップ6でコミットハッシュタグを付与し始めると1デプロイごとにイメージが蓄積する。ECRは1GBあたり$0.10/月の課金があるため自動削除ポリシーを設定しておく | ステップ6（CI/CD）：コミットハッシュタグで push するたびにイメージが増加するため、このポリシーが機能する |
 | ECS Container Insights有効化 | aws_ecs_cluster の setting ブロックで containerInsights = enabled | デフォルト無効。有効化することでECSタスクのCPU・メモリ・ネットワーク使用率がCloudWatchのContainer Insightsダッシュボードで可視化される。追加費用あり（$0.50/million metric）だがポートフォリオ規模では無視できる | ステップ6（CI/CD）：デプロイ後のタスク状態確認・パフォーマンス分析に使える |
