@@ -296,3 +296,14 @@ terraform destroy -auto-approve
 | ECS Container Insights有効化 | aws_ecs_cluster の setting ブロックで containerInsights = enabled | デフォルト無効。有効化することでECSタスクのCPU・メモリ・ネットワーク使用率がCloudWatchのContainer Insightsダッシュボードで可視化される。追加費用あり（$0.50/million metric）だがポートフォリオ規模では無視できる | ステップ6（CI/CD）：デプロイ後のタスク状態確認・パフォーマンス分析に使える |
 | ALBアクセスログS3出力 | aws_lb の access_logs ブロック + 専用S3バケット | ALBのアクセスログはデフォルト無効。S3に出力することでリクエストのIPアドレス・レスポンスタイム・ステータスコードをあとから分析できる。ログは90日で自動削除するライフサイクルポリシーを設定 | ステップ6（CI/CD）：性能テスト・セキュリティテストでアクセスパターンを分析する際に活用できる |
 | aws_caller_identity / aws_region データソース活用 | data "aws_caller_identity" と data "aws_region" でアカウントID・リージョンを動的取得 | ARNやバケット名にアカウントIDをハードコードすると他環境への移植時に手修正が必要になる。データソースで動的に取得することで再利用性が上がる | ステップ6（CI/CD）：GitHub ActionsからTerraformを実行する際にも同じコードが使える |
+
+### ステップ6（CI/CD）での設計判断
+
+| 観点 | 選択 | 理由 | 活きる場面 |
+|------|------|------|-----------|
+| ワークフローファイル分割 | ci.yml（PR時）+ cd.yml（mainマージ時）の2ファイル構成 | トリガー（`on:`）と権限（`permissions:`）を別々に管理できる。CDだけにAWSへのアクセス権限を絞ることができ、最小権限の原則を実現しやすい | - |
+| AWSの認証方法 | OIDC方式（IAMロール）。アクセスキー方式は採用しない | アクセスキー方式は長期有効な認証情報をGitHub Secretsに保存するため漏洩リスクが大きい。OIDC方式は実行のたびに短命の一時認証情報（デフォルト1時間）を発行するため、漏洩しても攻撃可能なウィンドウが極小。2024〜2026年にかけてCI実行環境の環境変数からアクセスキーを窃取するサプライチェーン攻撃が相次いでおり（tj-actions/changed-files 改ざん事案など）、AWS・GitHub公式ともにOIDCを第一推奨としている | - |
+| イメージタグ | コミットハッシュ（`${{ github.sha }}`）+ `latest` の両方をPush | コミットハッシュタグで「どのコミットのイメージが本番で動いているか」を追跡できる。`latest` も残すことでロールバック・動作確認時のイメージ参照が便利になる。`latest` 単独は「どのバージョンか」が追跡できないため本番では非推奨 | - |
+| CDのデプロイ方法 | 新しいタスク定義を登録 → `aws ecs update-service` | `--force-new-deployment` のみだと「いま動いているコードが何か」がAWSコンソール側で追跡できない。タスク定義を新規登録することでAWSコンソール・GitHub両方でバージョンを追跡でき、ロールバック・障害調査の起点になる | - |
+| デプロイ後ヘルスチェック | `aws ecs wait services-stable` + ALB経由で `curl /health` の両方 | `aws ecs wait services-stable` はECS側のサービス安定を確認する。ALB経由のcurlはユーザー目線で実際にHTTPSアクセスできるかを確認する。両方を組み合わせることでデプロイの成功をより確実に検証できる | - |
+| CIでのDB起動 | GitHub Actions の `services:` キーワードでMySQLを起動 | ワークフローファイル単独で完結するためシンプル。Docker Compose方式は「ローカルとCIで同じ環境」というメリットはあるが、CIに余分なステップが増える | - |
