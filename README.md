@@ -3,6 +3,15 @@
 ## 概要
 FastAPIで構築したタスク管理CRUD API。本番運用を意識した設計・品質管理・コンテナ化を行っている。
 
+## AWS構成図
+
+![AWS構成図](docs/aws-architecture.png)
+
+主な設計上の特徴：
+- **HTTPS化・マルチAZ構成**：ALB + ACM でHTTPS終端、AZ-a / AZ-c の2AZ構成で可用性を確保
+- **IaC（Terraform）**：VPC・ECS・RDS・ALB・Route53・ACMをすべてコード管理し、S3+DynamoDBでtfstateを管理
+- **CI/CD（GitHub Actions + OIDC）**：アクセスキー不要のOIDC認証でECRへのイメージPushとECSデプロイを自動化
+
 ## 技術スタック
 | カテゴリ | 技術 |
 |---------|------|
