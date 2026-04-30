@@ -331,6 +331,59 @@ CIが成功しないとmainへのマージがブロックされる（ブラン�
 
 ※ アクセスキー（`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`）はOIDC方式のため不要。
 
+### OIDC用IAMロールのセットアップ手順
+
+GitHub ActionsからAWSへOIDC認証するためのIAMロールをAWSコンソールで作成する。
+
+**1. OIDCプロバイダを登録する**
+
+IAM → ID プロバイダ → プロバイダを追加
+
+| 項目 | 値 |
+|------|-----|
+| プロバイダのタイプ | OpenID Connect |
+| プロバイダのURL | `https://token.actions.githubusercontent.com` |
+| 対象者（Audience） | `sts.amazonaws.com` |
+
+**2. IAMロールを作成する**
+
+IAM → ロール → ロールを作成 → カスタム信頼ポリシー
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::<AWSアカウントID>:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:<GitHubユーザー名>/<リポジトリ名>:ref:refs/heads/main"
+        }
+      }
+    }
+  ]
+}
+```
+
+> `sub` の値でリポジトリ・ブランチを限定することで、他のリポジトリからこのロールを使えなくする。
+
+**3. 必要な権限ポリシーをアタッチする**
+
+| ポリシー | 用途 |
+|---------|------|
+| `AmazonEC2ContainerRegistryPowerUser` | ECRへのイメージプッシュ |
+| `AmazonECS_FullAccess` | ECSタスク定義登録・サービス更新 |
+| `AmazonSSMReadOnlyAccess` | Parameter Store参照（デプロイ時のタスク定義取得） |
+
+**4. GitHub Secretsに登録する**
+
+作成したIAMロールのARN（`arn:aws:iam::<AWSアカウントID>:role/<ロール名>`）を `AWS_ROLE_ARN` として登録する。
+
 ### パイプラインの動作確認手順
 
 **CIの確認**

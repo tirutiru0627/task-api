@@ -81,8 +81,8 @@ jobs:
           wait-for-service-stability: true
 
       # ALB経由で実際にHTTPSリクエストを送り、ユーザー目線での動作を確認する
+      # wait-for-service-stabilityでECSの安定を確認済みのためsleepは不要
       - name: Health check via ALB
         run: |
-          sleep 10
           curl --fail --retry 5 --retry-delay 10 \
             https://task-api-06277260.link/health
