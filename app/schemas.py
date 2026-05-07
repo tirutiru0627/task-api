@@ -11,9 +11,9 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    title: Optional[str] = Field(None, min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=100)
     description: Optional[str] = None
-    status: Optional[str] = Field(None, pattern="^(todo|in_progress|done)$")
+    status: str = Field(..., pattern="^(todo|in_progress|done)$")
 
 
 class TaskResponse(BaseModel):

@@ -79,7 +79,7 @@ def test_update_task():
     created = client.post(
         "/api/v1/tasks", json={"title": "Old title", "status": "todo"}
     ).json()
-    response = client.patch(
+    response = client.put(
         f"/api/v1/tasks/{created['id']}",
         json={"title": "New title", "status": "in_progress"},
     )
@@ -108,7 +108,7 @@ def test_get_task_not_found():
 
 
 def test_update_task_not_found():
-    response = client.patch("/api/v1/tasks/9999", json={"title": "x"})
+    response = client.put("/api/v1/tasks/9999", json={"title": "x", "status": "todo"})
     assert response.status_code == 404
 
 
@@ -145,13 +145,16 @@ def test_update_task_duplicate_title():
     created = client.post(
         "/api/v1/tasks", json={"title": "Task B", "status": "todo"}
     ).json()
-    response = client.patch(f"/api/v1/tasks/{created['id']}", json={"title": "Task A"})
+    response = client.put(
+        f"/api/v1/tasks/{created['id']}",
+        json={"title": "Task A", "status": "todo"},
+    )
     assert response.status_code == 409
 
 
-def test_update_task_no_fields():
+def test_update_task_missing_required_fields():
     created = client.post(
         "/api/v1/tasks", json={"title": "Task", "status": "todo"}
     ).json()
-    response = client.patch(f"/api/v1/tasks/{created['id']}", json={})
-    assert response.status_code == 400
+    response = client.put(f"/api/v1/tasks/{created['id']}", json={})
+    assert response.status_code == 422
