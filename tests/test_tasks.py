@@ -145,7 +145,10 @@ def test_update_task_duplicate_title():
     created = client.post(
         "/api/v1/tasks", json={"title": "Task B", "status": "todo"}
     ).json()
-    response = client.put(f"/api/v1/tasks/{created['id']}", json={"title": "Task A", "status": "todo"})
+    response = client.put(
+        f"/api/v1/tasks/{created['id']}",
+        json={"title": "Task A", "status": "todo"},
+    )
     assert response.status_code == 409
 
 
