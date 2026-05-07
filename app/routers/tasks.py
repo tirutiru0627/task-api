@@ -52,7 +52,7 @@ def get_task(task_id: int, db: Session = Depends(get_db)) -> Task:
     return task
 
 
-@router.patch("/{task_id}", response_model=TaskResponse)
+@router.put("/{task_id}", response_model=TaskResponse)
 def update_task(
     task_id: int, task_update: TaskUpdate, db: Session = Depends(get_db)
 ) -> Task:
@@ -60,9 +60,7 @@ def update_task(
         task = db.query(Task).filter(Task.id == task_id).first()
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
-        update_data = task_update.model_dump(exclude_unset=True)
-        if not update_data:
-            raise HTTPException(status_code=400, detail="No fields to update")
+        update_data = task_update.model_dump()
         for field, value in update_data.items():
             setattr(task, field, value)
         db.commit()
